@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
+import { prepareVacationDraft } from '../web/vacation-policy.js';
 import { calendarPdfLinks, schoolCalendarPage, vacationCandidates } from '../lib/vacation-discovery.js';
 
 async function get(url) {
@@ -10,9 +11,10 @@ async function get(url) {
 
 try {
   const [year,output,...local]=process.argv.slice(2);
+  const previous = local[0] === '--previous' ? JSON.parse(await readFile(local.splice(0,2)[1], 'utf8')) : undefined;
   const academicYear=Number(year);
   if(!/^\d{4}$/.test(year??'')||academicYear<2019||academicYear>9998||!output)
-    throw Error('Usage: node bin/extract-vacations.mjs YEAR NEW_DRAFT.json [SPRING_PDF FALL_PDF]');
+    throw Error('Usage: node bin/extract-vacations.mjs YEAR NEW_DRAFT.json [--previous vacations.json] [SPRING_PDF FALL_PDF]');
   const inputs=[];
   if(local.length){
     for(const path of local)inputs.push({bytes:await readFile(path),name:basename(path),url:null});
@@ -30,5 +32,6 @@ try {
       : evidence ? `（矢印を確認できる最終日候補: ${evidence.arrowThroughCandidate}）` : '';
     console.log(`${period.name}  ${period.start??'開始日未確認'} ～ 終了日未確認${hint}`);
   }
-  await writeFile(output,JSON.stringify({periods,periodEvidence,lessonStarts:results.flatMap(result=>result.lessonStarts)},null,2)+'\n',{flag:'wx'});
+  const draft = prepareVacationDraft({academicYear, periods, periodEvidence, lessonStarts:results.flatMap(result=>result.lessonStarts)}, previous);
+  await writeFile(output,JSON.stringify(draft,null,2)+'\n',{flag:'wx'});
 } catch(error) { console.error(error.message);process.exitCode=1; }

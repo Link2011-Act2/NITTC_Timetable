@@ -53,6 +53,7 @@ test('Web review validates each item before the CLI accepts a standalone release
   const manifest = JSON.parse(await readFile(join(first, 'vacations.manifest.json'), 'utf8'));
   assert.equal(manifest.asset.url, 'https://github.com/example/SKTJF/releases/download/vacations-2026.F.0.Beta/vacations.json');
   const initial = JSON.parse(await readFile(join(first, 'vacations.json'), 'utf8')).periods[0];
+  assert.equal(initial.name, '春休み');
   assert.equal(initial.end, null);
   assert.equal(initial.raw, undefined);
   assert.deepEqual(initial.sources, [source]);
@@ -68,6 +69,14 @@ test('Web review validates each item before the CLI accepts a standalone release
   assert.equal(correction.id, initial.id);
   assert.equal(correction.end, '2027-04-05');
   assert.equal(correction.sources.length, 2);
+  const spring = {...period, id:'2027-spring', type:'spring', name:'春期休業', start:'2027-04-01',
+    sources:period.sources.slice(1)};
+  await writeFile(input, JSON.stringify({periods:[spring]}));
+  const merged = join(dir, 'merged');
+  const prior = ['--previous', join(first, 'vacations.json')];
+  await run(process.execPath, [cli, 'build', '2027.S.0.Beta', repository, input, merged, ...prior]);
+  await run(process.execPath, [cli, 'validate', '2027.S.0.Beta', repository, merged, ...prior]);
+  assert.deepEqual(JSON.parse(await readFile(join(merged, 'vacations.json'), 'utf8')).periods, [correction]);
   await writeFile(join(later, 'vacations.json'), '{}');
   await assert.rejects(validate('2027.S.0.Beta', later), /SHA-256/);
 });

@@ -21,6 +21,10 @@ else try {
     }
   }
   const vacations=config.vacationsPath===undefined?undefined:JSON.parse(await readFile(resolve(dirname(configPath),config.vacationsPath),'utf8'));
+  if (config.previousVacationsPath !== undefined) {
+    if (!vacations) throw Error('vacationsPath を指定してください');
+    vacations.previous = JSON.parse(await readFile(resolve(dirname(configPath),config.previousVacationsPath),'utf8'));
+  }
   const {manifest,files}=version===3?await assembleReleaseV3({...config,entries,vacations}):version===2?await assembleReleaseV2({...config,entries,vacations}):await assembleRelease({...config,entries,vacations});
   const output=resolve(process.argv[3]);
   // An existing directory is never replaced; the manifest is written last.

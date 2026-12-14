@@ -1,4 +1,5 @@
 import * as pdfjs from '/node_modules/pdfjs-dist/build/pdf.mjs';
+import { prepareVacationDraft, mergeSpring, normalizeVacation } from './vacation-policy.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc = '/node_modules/pdfjs-dist/build/pdf.worker.mjs';
 const $ = id => document.getElementById(id);
@@ -23,7 +24,7 @@ function renderList() {
   const pending = draft.periods.filter(period => !period.reviewed).length;
   $('summary').textContent = `承認済み ${draft.periods.length - pending}件・未承認 ${pending}件`;
   $('period-list').replaceChildren(...draft.periods.map(period => {
-    const item = button(`${period.name || '休業'} · ${period.reviewed ? '承認済み' : '未承認'}`, () => selectPeriod(period.id));
+    const item = button(`${period.name} ${period.start || ''} · ${period.reviewed ? '承認済み' : '未承認'}`, () => selectPeriod(period.id));
     item.setAttribute('aria-pressed', String(period.id === selected));
     return item;
   }));
@@ -158,6 +159,11 @@ for (const key of fields) form.elements[key].oninput = () => {
       form.elements.estimatedEndMonth.value = '';
     }
   }
+  const normalized = normalizeVacation(period);
+  if (normalized !== period) {
+    edit(period, 'estimatedEndMonth', normalized.estimatedEndMonth);
+    form.elements.estimatedEndMonth.value = normalized.estimatedEndMonth;
+  }
 };
 
 $('draft').onchange = async event => {
@@ -176,12 +182,29 @@ $('draft').onchange = async event => {
         (input.periodEvidence != null && !Array.isArray(input.periodEvidence))) {
       throw Error('長期休業の監修ファイルを選んでください');
     }
-    draft = input;
+    draft = prepareVacationDraft(input);
     fileName = file.name;
-    dirty = false;
+    dirty = JSON.stringify(draft.periods) !== JSON.stringify(input.periods);
     $('save').disabled = false;
-    selectPeriod(input.periods[0].id);
+    $('previous').disabled = false;
+    selectPeriod(draft.periods[0].id);
     status('');
+  } catch (error) { if (token === openToken) status(error.message); }
+};
+
+$('previous').onchange = async event => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (!file || !draft) return;
+  const token = ++openToken;
+  try {
+    if (file.size > 512 * 1024) throw Error('配信ファイルが大きすぎます');
+    const previous = JSON.parse(await file.text());
+    if (token !== openToken) return;
+    draft = prepareVacationDraft(draft, previous);
+    dirty = true;
+    selectPeriod(draft.periods.find(p => !p.reviewed)?.id ?? draft.periods[0].id);
+    status('前回の配信を反映しました。期間と出典を確認してください');
   } catch (error) { if (token === openToken) status(error.message); }
 };
 
@@ -228,6 +251,16 @@ $('add-source').onclick = () => {
 form.onsubmit = async event => {
   event.preventDefault();
   const period = current();
+  try {
+    const combined = mergeSpring(draft);
+    if (combined !== draft) {
+      draft = combined;
+      dirty = true;
+      selectPeriod((draft.academicYear - 1) + '-year_end');
+      status('春休みを一つにまとめました。期間と両年度の出典を確認してください');
+      return;
+    }
+  } catch (error) { status(error.message); return; }
   if (period.sources.some(source => documents.has(source.sha256) && source.page > documents.get(source.sha256).doc.numPages)) {
     status('出典のページ番号を確認してください');
     return;
